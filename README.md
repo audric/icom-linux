@@ -23,6 +23,11 @@ script installs everything it needs itself, including Wine. On the Pi that
 means downloading Hangover from its GitHub releases (about 300 MB), which is
 also published for Debian 12 and recent Ubuntu releases.
 
+Tested on:
+
+- Raspberry Pi 5, Raspberry Pi OS (Debian 13), default desktop (labwc, Wayland)
+- PC (amd64), Debian 13, KDE Plasma 6 on X11
+
 ## Usage
 
 > **Run the script in a terminal on the machine's own desktop, with the

@@ -471,8 +471,8 @@ preflight() {
     die "run this as your normal user, not with sudo -- it installs into your home directory and asks for sudo itself when needed"
   case "$ARCH" in
     arm64)
-      grep -q 'VERSION_CODENAME=trixie' /etc/os-release 2>/dev/null ||
-        warn "Hangover is packaged for Debian 13 (trixie); other releases may need a different repo."
+      # Whether Hangover has a package for this release is checked when it
+      # is downloaded (install_hangover).
       ;;
     amd64|i386) ;;
     *) die "needs arm64 (Raspberry Pi OS 64-bit) or a Debian PC (amd64/i386). Detected: $ARCH" ;;
@@ -493,8 +493,8 @@ install_packages() {
   local need_i386=""
   case "$ARCH" in
     arm64)
-      pkgs+=(hangover-wine hangover-libwow64fex hangover-libarm64ecfex
-             hangover-wowbox64)
+      # Hangover is not in any apt repository; install_hangover (below) fetches
+      # it from its GitHub releases once curl and friends are in place.
       ;;
     amd64)
       # The CS programs and their InstallShield installers are 32-bit, and
@@ -514,14 +514,77 @@ install_packages() {
   done
   if ((${#missing[@]} == 0)); then
     ok "already present"
-    return
+  else
+    if [[ -n "$need_i386" ]]; then
+      log "Enabling the i386 architecture (needed for 32-bit Wine)"
+      sudo dpkg --add-architecture i386
+    fi
+    sudo apt-get update -qq
+    sudo apt-get install -y "${missing[@]}"
   fi
-  if [[ -n "$need_i386" ]]; then
-    log "Enabling the i386 architecture (needed for 32-bit Wine)"
-    sudo dpkg --add-architecture i386
+
+  if [[ "$ARCH" == arm64 ]]; then install_hangover; fi
+}
+
+# Hangover (the Wine build for arm64) is published only as a tarball of .deb
+# packages on GitHub, one per distribution release, e.g.
+#   hangover_11.16_debian13_trixie_arm64.tar
+# Find the newest one for this system, download it and install its packages,
+# so nobody has to do that by hand first.
+HANGOVER_PKGS=(hangover-wine hangover-libwow64fex hangover-libarm64ecfex
+               hangover-wowbox64)
+HANGOVER_API="https://api.github.com/repos/AndreRH/hangover/releases/latest"
+
+install_hangover() {
+  local p need=""
+  for p in "${HANGOVER_PKGS[@]}"; do
+    dpkg -s "$p" &>/dev/null || need=1
+  done
+  if [[ -z "$need" ]]; then
+    ok "Hangover already present"
+    return 0
   fi
+
+  local codename
+  codename="$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}")"
+  [[ -n "$codename" ]] || die "cannot tell which Debian/Ubuntu release this is (no VERSION_CODENAME in /etc/os-release)"
+
+  log "Looking up the current Hangover release for $codename"
+  local url
+  url="$(curl -fsSL -A "$UA" "$HANGOVER_API" \
+         | grep -oE "https://[^\"]+_${codename}_arm64\.tar" | head -1 || true)"
+  [[ -n "$url" ]] ||
+    die "Hangover publishes no arm64 package for '$codename' (or GitHub could not be reached). See https://github.com/AndreRH/hangover/releases"
+
+  # Kept on disk rather than in /tmp: the download is ~300 MB and /tmp is
+  # often a RAM disk, which a small Pi cannot spare.
+  local dir="$CACHE_DIR/hangover" tarball
+  tarball="$CACHE_DIR/${url##*/}"
+  if [[ -s "$tarball" ]]; then
+    ok "cached ${tarball##*/}"
+  else
+    log "Downloading ${url##*/} (about 300 MB)"
+    curl -# -fL -A "$UA" -o "$tarball.part" "$url" || {
+      rm -f "$tarball.part"; die "Hangover download failed"; }
+    mv "$tarball.part" "$tarball"
+  fi
+
+  rm -rf "$dir"; mkdir -p "$dir"
+  tar -xf "$tarball" -C "$dir" || { rm -f "$tarball"; die "Hangover archive is damaged; run again to download it afresh"; }
+
+  local debs=() f
+  for p in "${HANGOVER_PKGS[@]}"; do
+    f="$(find "$dir" -name "${p}_*_arm64.deb" | head -1)"
+    [[ -n "$f" ]] || die "Hangover archive has no $p package -- its layout may have changed"
+    debs+=("$f")
+  done
+
+  log "Installing Hangover"
   sudo apt-get update -qq
-  sudo apt-get install -y "${missing[@]}"
+  sudo apt-get install -y "${debs[@]}"
+  # Installed now, so the 600 MB of archive and unpacked packages can go.
+  rm -rf "$dir" "$tarball"
+  ok "Hangover $(wine --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -1 || true) installed"
 }
 
 # Point COM1..COM4 at whatever USB serial adapters exist right now. Safe to

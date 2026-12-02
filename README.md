@@ -18,8 +18,10 @@ applications menu.*
 | Raspberry Pi 5, 64-bit Raspberry Pi OS (arm64) | [Hangover](https://github.com/AndreRH/hangover): ARM-native Wine with Box64/FEX x86 emulation |
 | Debian PC (amd64, or 32-bit i386) | Debian's own Wine, no emulation |
 
-Developed on Debian 13 (trixie). On the Pi, the Hangover apt repository has to
-be set up already; the script installs the packages but does not add the repo.
+Developed on Debian 13 (trixie). Nothing has to be installed beforehand: the
+script installs everything it needs itself, including Wine. On the Pi that
+means downloading Hangover from its GitHub releases (about 300 MB), which is
+also published for Debian 12 and recent Ubuntu releases.
 
 ## Usage
 

@@ -7,6 +7,11 @@
 # Runs Icom's Windows-only CS-xx programming tools. Installers are fetched
 # straight from Icom's download API, no browser needed.
 #
+# IMPORTANT: run it in a terminal ON THE MACHINE'S OWN DESKTOP (or a VNC /
+# remote-desktop session of it), with the graphical interface running. Wine
+# and each Icom installer open setup windows that you have to click through;
+# over plain SSH or on a text console there is nowhere for them to appear.
+#
 # Run it as your normal user, NOT with sudo: everything lands in your home
 # directory, and the script asks for sudo itself when it installs packages.
 #
@@ -932,7 +937,7 @@ EOF
 main() {
   if [[ "${1:-}" == "--list" || "${1:-}" == "-l" ]]; then show_list; exit 0; fi
   if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0
   fi
 
   preflight
@@ -956,6 +961,11 @@ main() {
     main_menu || { echo; log "Nothing to do."; exit 0; }
     selected=("${CHOSEN[@]}")
   fi
+
+  # The installers are graphical wizards and their output is discarded, so
+  # without a display they would just fail silently. Stop here with a reason.
+  [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] ||
+    die "no graphical session found. Run this in a terminal on the machine's own desktop (or a VNC/remote-desktop session), not over plain SSH or on a text console -- the Icom installers open setup windows you have to click through."
 
   install_packages
   init_prefix

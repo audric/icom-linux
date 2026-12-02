@@ -18,6 +18,12 @@ be set up already; the script installs the packages but does not add the repo.
 
 ## Usage
 
+> **Run the script in a terminal on the machine's own desktop, with the
+> graphical interface running.** Wine and each Icom installer open setup
+> windows that you have to click through by hand. Over plain SSH or on a text
+> console there is nowhere for those windows to appear, and the script stops
+> with an error. A VNC or remote-desktop session of the machine works too.
+
 Run it as your normal user, **not** with `sudo`. Everything is installed into
 your home directory, and the script asks for `sudo` itself when it needs to
 install packages.
@@ -28,8 +34,9 @@ install packages.
 ./install-icom-cs.sh --list       # show what's supported
 ```
 
-Each Icom installer opens its normal setup wizard, so you need a desktop
-session. Accept the default install location.
+For every program you selected, the Icom setup wizard opens in turn: click
+through it and accept the default install location. The script waits for each
+wizard to close before starting the next.
 
 Afterwards, start a program from the "Icom" entry in the applications menu,
 or from a terminal:

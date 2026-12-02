@@ -38,6 +38,25 @@ wizard to close before starting the next.
 
 Afterwards, start a program from the "Icom" entry in the applications menu.
 
+## Screenshots
+
+The main menu:
+
+![Main menu](screenshots/menu-main.png)
+
+Choosing what to install. Programs that are already installed are shown as
+such and left unticked; ticking one reinstalls it.
+
+![Model selection](screenshots/menu-models.png)
+
+What is installed now:
+
+![Installed programs](screenshots/menu-installed.png)
+
+Which serial adapter each COM port points to:
+
+![COM port mapping](screenshots/menu-ports.png)
+
 ## Supported software
 
 | Source | Models |

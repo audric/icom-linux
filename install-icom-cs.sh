@@ -383,12 +383,15 @@ Icon=$icon
 EOF
   done
 
+  # ("|| true" below: find exits non-zero when /etc/xdg/menus/applications-merged
+  # does not exist, which under "set -e -o pipefail" would end the script.)
+  #
   # A second merge file defining the same menu makes every entry appear twice,
   # so only add ours when no Icom menu is installed already (a previous setup
   # may have put one in /etc/xdg, which we must not duplicate or delete).
   local existing
   existing="$(find /etc/xdg/menus/applications-merged "$merged" \
-                -maxdepth 1 -iname 'icom.menu' 2>/dev/null | head -1)"
+                -maxdepth 1 -iname 'icom.menu' 2>/dev/null | head -1 || true)"
   if [[ -n "$existing" ]]; then
     ok "using existing Icom menu: $existing"
     return 0
@@ -592,7 +595,11 @@ init_prefix() {
     ok "Wine prefix $WINEPREFIX_DIR"
   else
     log "Creating Wine prefix $WINEPREFIX_DIR"
-    wineboot --init >/dev/null 2>&1
+    wineboot --init >/dev/null 2>&1 || true
+    # wineboot stops waiting after a couple of minutes even if the prefix is
+    # still being built (a slow machine can take longer), and anything run
+    # against a half-made prefix fails. Wait for Wine to go fully idle.
+    wineserver -w 2>/dev/null || true
   fi
   # Stop Wine mirroring installer shortcuts into ~/Desktop and the Wine menu;
   # this script builds its own launchers under the Icom menu instead.
@@ -663,7 +670,7 @@ best_of_ids() {
   local prefix="$1" id fn best_id="" best_fn=""
   while read -r id; do
     [[ -n "$id" ]] || continue
-    fn="$(page_filename "$id")"
+    fn="$(page_filename "$id" || true)"   # a page with no download is not an error
     [[ -n "$fn" ]] || continue
     [[ -z "$prefix" || "$fn" == "$prefix"* ]] || continue
     if [[ -z "$best_fn" ]] ||
@@ -680,7 +687,7 @@ newest_by_product() {
   local product="$1" prefix="$2" fallback="$3" best
   best="$(curl -sL -A "$UA" "$BASE/support/firmware_driver/?product=%7C${product}%7C&old=true" \
           | grep -oE 'href="/support/firmware_driver/[0-9]+/"' \
-          | grep -oE '[0-9]+' | sort -nu | best_of_ids "$prefix")"
+          | grep -oE '[0-9]+' | sort -nu | best_of_ids "$prefix" || true)"
   printf '%s' "${best:-$fallback}"
 }
 
@@ -793,9 +800,11 @@ run_installer() {
 
     # Give it time to start, then decide: progressing, or spinning uselessly?
     local waited=0 pid="" c1 c2 busy
-    while ((waited < 25)); do
+    while ((waited < 60)); do
       sleep 5; waited=$((waited + 5))
-      pid="$(pgrep -x setup.exe | head -1)"
+      # "|| true": pgrep exits 1 while nothing matches, which under
+      # "set -e -o pipefail" would end the whole script without a word.
+      pid="$(pgrep -x setup.exe | head -1 || true)"
       [[ -n "$pid" ]] && break
     done
     if [[ -z "$pid" ]]; then

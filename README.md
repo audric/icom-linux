@@ -6,6 +6,11 @@ Run Icom's Windows-only CS-xx radio programming ("cloning") software on Linux.
 under Wine in a dedicated prefix (`~/.wine-icom`), and adds a launcher and
 menu entry for each program.
 
+![CS-2820, CS-705, CS-5200 and CS-9700 running on a Raspberry Pi desktop, with the Icom entry in the applications menu](screenshots/rpi-screen.png)
+
+*Four CS programs running on a Raspberry Pi 5, with the "Icom" entry in the
+applications menu.*
+
 ## Supported systems
 
 | System | How the Windows programs run |
@@ -50,7 +55,7 @@ look for "Icom CS-705" and so on in the app grid or search. With a bare window
 manager and no menu, run `icom-cs CS-705` in a terminal (`icom-cs` alone lists
 what is installed).
 
-## Screenshots
+## Installer screenshots
 
 The main menu:
 

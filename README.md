@@ -24,6 +24,11 @@ be set up already; the script installs the packages but does not add the repo.
 > console there is nowhere for those windows to appear, and the script stops
 > with an error. A VNC or remote-desktop session of the machine works too.
 
+Both X11 and Wayland desktops are fine. Wine draws through X11, so on a
+Wayland desktop it goes through XWayland, which the usual desktops (including
+Raspberry Pi OS) start automatically. A Wayland session with no XWayland at
+all is untested: Wine would fall back to its newer native Wayland driver.
+
 Run it as your normal user, **not** with `sudo`. Everything is installed into
 your home directory, and the script asks for `sudo` itself when it needs to
 install packages.

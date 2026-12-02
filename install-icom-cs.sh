@@ -484,7 +484,9 @@ install_packages() {
   # fonts-noto-cjk: these programs carry Japanese resources alongside the
   # English ones, and some message boxes come out of the Japanese table. With
   # no CJK font the text renders as boxes, so errors are unreadable.
-  local pkgs=(icoutils unzip curl whiptail fonts-noto-cjk)
+  # xdotool + x11-utils (xprop): used by the launcher to park the programs'
+  # stray "owner" window off-screen -- see make_wrapper.
+  local pkgs=(icoutils unzip curl whiptail fonts-noto-cjk xdotool x11-utils)
   local need_i386=""
   case "$ARCH" in
     arm64)
@@ -928,6 +930,38 @@ exe=""
 # a normal launch look broken, so filter those two lines only. (On a PC the
 # filter simply never matches.)
 cd "$dir" || exit 1
+
+# The older CS programs are Delphi applications, which keep an invisible,
+# zero-size "owner" window behind their real one. Newer Wine hands that window
+# to the desktop with a title bar, and a compositor that enforces a minimum
+# window size (labwc on Raspberry Pi OS does) then shows it as a small empty
+# window in the middle of the screen. It cannot simply be closed or hidden --
+# it is the program's taskbar entry -- so park it off-screen instead.
+#
+# The owner is the X11 "group leader" of the program's windows. Only a small,
+# on-screen leader is moved, so where the window is already invisible (1x1, as
+# on a PC) nothing happens. $$ is still the program's PID after the exec below,
+# so this watcher lasts exactly as long as the program does.
+if [ -n "${DISPLAY:-}" ] && command -v xdotool >/dev/null 2>&1 &&
+   command -v xprop >/dev/null 2>&1; then
+  (
+    cls=$(basename "$exe" | tr '[:upper:]' '[:lower:]')
+    while kill -0 $$ 2>/dev/null; do
+      sleep 2
+      for w in $(xdotool search --onlyvisible --class "$cls" 2>/dev/null); do
+        lead=$(xprop -id "$w" WM_HINTS 2>/dev/null | sed -n 's/.*group leader: //p')
+        [ -n "$lead" ] || continue
+        WIDTH=0 HEIGHT=0 X=-1
+        eval "$(xdotool getwindowgeometry --shell "$lead" 2>/dev/null)"
+        if [ "$WIDTH" -gt 1 ] && [ "$WIDTH" -le 160 ] &&
+           [ "$HEIGHT" -le 100 ] && [ "$X" -ge 0 ]; then
+          xdotool windowmove "$lead" -400 -400
+        fi
+      done
+    done
+  ) >/dev/null 2>&1 &
+fi
+
 exec wine "$exe" "$@" 2> >(grep -vE "wrong page size|wiki/Page-Size" >&2)
 EOF
   } > "$BIN_DIR/icom-cs"

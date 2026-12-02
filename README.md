@@ -43,6 +43,13 @@ wizard to close before starting the next.
 
 Afterwards, start a program from the "Icom" entry in the applications menu.
 
+Any window manager should do, but where the programs show up depends on the
+desktop. Desktops with a classic applications menu (Raspberry Pi desktop, KDE,
+XFCE, LXQt, MATE, Cinnamon) get the "Icom" submenu. GNOME has no submenus, so
+look for "Icom CS-705" and so on in the app grid or search. With a bare window
+manager and no menu, run `icom-cs CS-705` in a terminal (`icom-cs` alone lists
+what is installed).
+
 ## Screenshots
 
 The main menu:

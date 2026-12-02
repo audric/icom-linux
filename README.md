@@ -29,22 +29,14 @@ your home directory, and the script asks for `sudo` itself when it needs to
 install packages.
 
 ```sh
-./install-icom-cs.sh              # menus
-./install-icom-cs.sh 705 9700     # just those models
-./install-icom-cs.sh --list       # show what's supported
+./install-icom-cs.sh
 ```
 
-For every program you selected, the Icom setup wizard opens in turn: click
+A menu lets you tick the programs to install. For every program you selected, the Icom setup wizard opens in turn: click
 through it and accept the default install location. The script waits for each
 wizard to close before starting the next.
 
-Afterwards, start a program from the "Icom" entry in the applications menu,
-or from a terminal:
-
-```sh
-icom-cs CS-705 [file.icf]
-icom-cs                # list installed programs
-```
+Afterwards, start a program from the "Icom" entry in the applications menu.
 
 ## Supported software
 

@@ -462,8 +462,35 @@ refresh_launchers() {
   done
   install_menu_category
   tidy_wine_shortcuts
-  update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+  rebuild_menu_cache
   ok "$n launcher(s) under the Icom menu"
+}
+
+# Tell the desktop its menu changed. KDE keeps its own cache (ksycoca) and
+# does not always notice new files by itself.
+rebuild_menu_cache() {
+  update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+  local k
+  for k in kbuildsycoca6 kbuildsycoca5; do
+    if command -v "$k" >/dev/null 2>&1; then
+      "$k" >/dev/null 2>&1 || true
+      break
+    fi
+  done
+  return 0
+}
+
+# Menu entry for one program, made as soon as it is installed -- so the menu
+# fills up while a long run is still working through the other installers,
+# and a run that is interrupted still leaves launchers for what it finished.
+add_launcher() {
+  local radio="$1" cs="$2" dir="$3" main_exe
+  main_exe="$(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'unins*' | head -1)"
+  [[ -n "$main_exe" ]] || return 0
+  make_icon "$cs" "$main_exe"
+  make_desktop_entry "$radio" "$cs" "$main_exe"
+  install_menu_category >/dev/null
+  rebuild_menu_cache
 }
 
 preflight() {
@@ -1135,6 +1162,7 @@ main() {
       continue
     fi
     ok "$cs installed in ${dir#"$WINEPREFIX_DIR/drive_c/"}"
+    add_launcher "$radio" "$cs" "$dir"
     done_list+=("$cs")
   done
 

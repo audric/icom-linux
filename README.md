@@ -38,6 +38,15 @@ Run it as your normal user, **not** with `sudo`. Everything is installed into
 your home directory, and the script asks for `sudo` itself when it needs to
 install packages.
 
+The quickest way is to run it straight from GitHub, with nothing to download
+first:
+
+```sh
+bash <(wget -qO- https://raw.githubusercontent.com/audric/icom-linux/main/install-icom-cs.sh)
+```
+
+Or, from a copy of this repository:
+
 ```sh
 ./install-icom-cs.sh
 ```

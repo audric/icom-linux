@@ -1,0 +1,66 @@
+# icom-linux
+
+Run Icom's Windows-only CS-xx radio programming ("cloning") software on Linux.
+
+`install-icom-cs.sh` downloads the installers from Icom's website, runs them
+under Wine in a dedicated prefix (`~/.wine-icom`), and adds a launcher and
+menu entry for each program.
+
+## Supported systems
+
+| System | How the Windows programs run |
+|---|---|
+| Raspberry Pi 5, 64-bit Raspberry Pi OS (arm64) | [Hangover](https://github.com/AndreRH/hangover): ARM-native Wine with Box64/FEX x86 emulation |
+| Debian PC (amd64, or 32-bit i386) | Debian's own Wine, no emulation |
+
+Developed on Debian 13 (trixie). On the Pi, the Hangover apt repository has to
+be set up already; the script installs the packages but does not add the repo.
+
+## Usage
+
+Run it as your normal user, **not** with `sudo`. Everything is installed into
+your home directory, and the script asks for `sudo` itself when it needs to
+install packages.
+
+```sh
+./install-icom-cs.sh              # menus
+./install-icom-cs.sh 705 9700     # just those models
+./install-icom-cs.sh --list       # show what's supported
+```
+
+Each Icom installer opens its normal setup wizard, so you need a desktop
+session. Accept the default install location.
+
+Afterwards, start a program from the "Icom" entry in the applications menu,
+or from a terminal:
+
+```sh
+icom-cs CS-705 [file.icf]
+icom-cs                # list installed programs
+```
+
+## Supported software
+
+| Source | Models |
+|---|---|
+| Downloaded from Icom | ID-31 PLUS, IC-50, ID-51 PLUS, ID-51 PLUS2, ID-52, ID-52A PLUS, IC-705, ID-880, ID-905, ID-4100, ID-5100, ID-5200, IC-9700, ID-RP3 repeater utility |
+| Your CD copy, then Icom's updater | IC-7100 |
+| Your CD copy only | IC-92, IC-2820 |
+
+For the CD-only models, put the installer folder or zip in `~/Icom` (or set
+`ICOM_SRC`) before running the script.
+
+## Serial ports
+
+The cloning cable is mapped to `COM1` (further USB serial adapters to
+`COM2`–`COM4`) each time a program is launched, so you can plug it in after
+installing. Your user must be in the `dialout` group:
+
+```sh
+sudo usermod -aG dialout "$USER"    # then log out and back in
+```
+
+## Notes
+
+This project is not affiliated with Icom. The cloning software is Icom's and
+is downloaded from icomjapan.com under Icom's own licence terms.

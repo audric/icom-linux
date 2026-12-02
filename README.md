@@ -86,7 +86,7 @@ What is installed now:
 
 ![Installed programs](screenshots/menu-installed.png)
 
-Which serial adapter each COM port points to:
+Which device each COM port points to, and whether an Icom radio was recognised:
 
 ![COM port mapping](screenshots/menu-ports.png)
 
@@ -110,6 +110,12 @@ installing. Your user must be in the `dialout` group:
 ```sh
 sudo usermod -aG dialout "$USER"    # then log out and back in
 ```
+
+The "Detect and show COM ports" entry in the installer's menu shows what is
+attached to each port. A radio connected with its own USB cable (an ID-52 PLUS
+or IC-705, for example) is recognised by model and serial number. A radio on a
+plain cloning cable cannot be identified, because only the cable's chip is
+visible to the computer; the port still works.
 
 ## License
 

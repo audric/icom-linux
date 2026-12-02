@@ -314,16 +314,65 @@ main_menu() {
   done
 }
 
-# Current COM port mapping in the prefix, as a printable block.
+# Say what is on the other end of a serial device, from what the device tells
+# the system about itself (nothing is sent to the radio).
+#
+# Radios with their own USB port announce themselves: an ID-52 PLUS reports
+# vendor 0c26 "Icom Inc.", model "ID-52PLUS" and a serial number. Some models
+# sit behind a generic USB-serial chip but still carry the model in the serial
+# string ("IC-9700 12345678 A"). A plain cloning cable only identifies its own
+# chip, so the radio behind it cannot be known.
+# Prints the description; returns 0 if it is an Icom device, 1 otherwise.
+describe_port() {
+  local dev="$1" props vid vendor model serial
+  props="$(udevadm info -q property -n "$dev" 2>/dev/null || true)"
+  prop() { printf '%s\n' "$props" | sed -n "s/^$1=//p" | head -1; }
+  if [[ "$(prop ID_BUS)" != usb ]]; then
+    printf 'built-in serial port'
+    return 1
+  fi
+  vid="$(prop ID_VENDOR_ID)"
+  vendor="$(prop ID_VENDOR)";      vendor="${vendor//_/ }"
+  model="$(prop ID_MODEL)";        model="${model//_/ }"
+  serial="$(prop ID_SERIAL_SHORT)"; serial="${serial//_/ }"
+
+  if [[ "${vid,,}" == 0c26 || "${vendor,,}" == *icom* || "$model" =~ ^I[CD]-[0-9] ]]; then
+    serial="${serial#"$model"}"; serial="${serial# }"   # "ID-52PLUS 42001452" -> "42001452"
+    printf 'Icom %s' "$model"
+    [[ -n "$serial" ]] && printf ' (s/n %s)' "$serial"
+    return 0
+  fi
+  if [[ "$serial" =~ ^(I[CD]-[0-9][0-9A-Za-z]*) ]]; then
+    printf 'Icom %s' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  printf 'USB serial adapter (%s)' "$(printf '%s %s' "$vendor" "$model" | sed 's/^ *//; s/ *$//')"
+  return 1
+}
+
+# Current COM port mapping in the prefix, as a printable block, with what is
+# attached to each port and whether an Icom radio was recognised.
 port_report() {
-  local n dev out=""
+  local n link dev desc out="" found=()
   for n in 1 2 3 4; do
-    dev="$WINEPREFIX_DIR/dosdevices/com$n"
-    if [[ -L "$dev" ]]; then
-      out+="$(printf '  COM%-3s -> %s\n' "$n" "$(readlink -f "$dev")")"$'\n'
+    link="$WINEPREFIX_DIR/dosdevices/com$n"
+    [[ -L "$link" ]] || continue
+    dev="$(readlink -f "$link")"
+    if desc="$(describe_port "$dev")"; then
+      found+=("${desc#Icom } on COM$n")
     fi
+    out+="$(printf '  COM%-2s -> %-13s %s' "$n" "$dev" "$desc")"$'\n'
   done
-  [[ -n "$out" ]] || out="  (nothing attached -- plug the cloning cable in and open this again)"$'\n'
+  if [[ -z "$out" ]]; then
+    printf '%s\n' "  (nothing attached -- plug the radio or cloning cable in and open this again)"
+    return 0
+  fi
+  if ((${#found[@]})); then
+    printf '  Icom radio detected: %s\n\n' "$(IFS=,; printf '%s' "${found[*]}" | sed 's/,/, /g')"
+  else
+    printf '  No Icom radio recognised on USB.\n'
+    printf '  (A radio on a plain cloning cable cannot be identified.)\n\n'
+  fi
   printf '%s' "$out"
 }
 

@@ -111,6 +111,10 @@ installing. Your user must be in the `dialout` group:
 sudo usermod -aG dialout "$USER"    # then log out and back in
 ```
 
+## License
+
+The script and this documentation are released under the [MIT License](LICENSE).
+
 ## Notes
 
 This project is not affiliated with Icom. The cloning software is Icom's and

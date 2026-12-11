@@ -15,13 +15,18 @@
 # Run it as your normal user, NOT with sudo: everything lands in your home
 # directory, and the script asks for sudo itself when it installs packages.
 #
-#   ./install-icom-cs.sh                 # menus
-#   ./install-icom-cs.sh 705 9700        # just those models
+#   ./install-icom-cs.sh                 # graphical installer
+#   ./install-icom-cs.sh 705 9700        # install just those models, no window
 #   ./install-icom-cs.sh --list          # show what's supported
 #
-# Run with no arguments and everything is driven from menus; the model keys
-# above are only there for scripted runs. Whatever you tick gets installed,
-# and ticking something already installed reinstalls it -- which is how you
+# Or straight from GitHub, with nothing to download first:
+#
+#   bash <(wget -qO- https://raw.githubusercontent.com/audric/icom-linux/main/install-icom-cs.sh)
+#
+# With no arguments this opens the graphical installer (icom-cs-gui.py),
+# installing python3-tk first if needed. The window calls this same script
+# with model keys to do the work. Whatever you select gets installed, and
+# selecting something already installed reinstalls it -- which is how you
 # take a newer release.
 #
 # Note that Icom files some cloning-software CD images under the *radio* name
@@ -41,6 +46,10 @@ BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 ICONS_DIR="$HOME/.local/share/icons/icom-cs"
 CACHE_DIR="$HOME/.cache/icom-cs"
+# Where the window program and a copy of this script are kept when it is run
+# straight from GitHub rather than from a copy of the repository.
+APP_DIR="$HOME/.local/share/icom-cs"
+RAW="https://raw.githubusercontent.com/audric/icom-linux/main"
 BASE="https://www.icomjapan.com"
 UA="Mozilla/5.0 (X11; Linux $(uname -m))"
 
@@ -86,8 +95,6 @@ INSTALLER_HODLL="${INSTALLER_HODLL:-libwow64fex.dll}"
 # retried on this one automatically.
 FALLBACK_HODLL="${FALLBACK_HODLL:-wowbox64.dll}"
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$1"; }
 ok()   { printf '\033[1;32m  ok\033[0m %s\n' "$1"; }
@@ -158,88 +165,6 @@ show_list() {
   done
 }
 
-# Interactive picker, used when no model keys are given on the command line.
-# Leaves the chosen entries in CHOSEN. Uses a whiptail checkbox dialog when
-# available, falling back to a plain numbered prompt over a dumb terminal.
-choose_models() {
-  CHOSEN=()
-  if command -v whiptail >/dev/null 2>&1 && [[ -t 2 ]]; then
-    choose_models_tui
-  else
-    choose_models_plain
-  fi
-}
-
-choose_models_tui() {
-  local args=() i=1 e key radio cs slug label state note
-  for e in "${MODELS[@]}"; do
-    IFS='|' read -r key radio cs slug <<< "$e"
-    if [[ -n "$(installed_dir "$cs")" ]]; then
-      # Already there: show it and leave it unticked. Ticking it anyway is
-      # the reinstall/upgrade path, so no flag is needed for that.
-      note="installed"
-      state=OFF
-    else
-      note="$(src_label "$slug")"
-      # Anything needing a CD copy starts unticked, so you opt in knowingly.
-      case "$slug" in
-        CD|UPD:*) state=OFF ;;
-        *)        state=ON ;;
-      esac
-    fi
-    label="$(printf '%-16s %-11s %s' "$radio" "$cs" "$note")"
-    args+=("$i" "$label" "$state")
-    i=$((i + 1))
-  done
-
-  local picks n
-  picks="$(whiptail --title "Icom CS cloning software" \
-            --checklist "Space toggles, Tab moves to OK, Enter confirms.\nTicking something marked 'installed' reinstalls it." \
-            20 72 11 "${args[@]}" 3>&1 1>&2 2>&3)" ||
-    return 1
-
-  for n in $picks; do
-    n="${n//\"/}"
-    [[ "$n" =~ ^[0-9]+$ ]] || continue
-    ((n >= 1 && n <= ${#MODELS[@]})) || continue
-    CHOSEN+=("${MODELS[n - 1]}")
-  done
-  ((${#CHOSEN[@]})) || return 1
-}
-
-choose_models_plain() {
-  local i=1 e key radio cs slug note
-  echo
-  log "Which cloning software should I install?"
-  echo
-  for e in "${MODELS[@]}"; do
-    IFS='|' read -r key radio cs slug <<< "$e"
-    if [[ -n "$(installed_dir "$cs")" ]]; then note="installed"
-    else note="$(src_label "$slug")"; fi
-    printf '   %2d) %-16s %-12s %s\n' "$i" "$radio" "$cs" "$note"
-    i=$((i + 1))
-  done
-  printf '    a) all of the above\n\n'
-  printf 'Enter numbers (e.g. 4 6 7), or "a" for all: '
-
-  local reply n
-  read -r reply || reply=""
-
-  case "${reply,,}" in
-    a|all) CHOSEN=("${MODELS[@]}"); return ;;
-    '')    die "nothing selected" ;;
-  esac
-
-  for n in $reply; do
-    if [[ ! "$n" =~ ^[0-9]+$ ]] || ((n < 1 || n > ${#MODELS[@]})); then
-      warn "ignoring invalid choice '$n'"
-      continue
-    fi
-    CHOSEN+=("${MODELS[n - 1]}")
-  done
-  ((${#CHOSEN[@]})) || die "nothing valid selected"
-}
-
 # What is in the prefix right now, as a printable block.
 installed_report() {
   local e key radio cs slug dir out=""
@@ -265,147 +190,6 @@ installed_report() {
   done
   [[ -n "$out" ]] || out="  (nothing installed yet)"$'\n'
   printf '%s' "$out"
-}
-
-# Top-level menu, so a plain run needs no arguments at all.
-# Returns 0 to proceed with an install, 1 to quit.
-main_menu() {
-  local choice
-  while :; do
-    if command -v whiptail >/dev/null 2>&1 && [[ -t 2 ]]; then
-      choice="$(whiptail --title "Icom CS software" \
-                 --menu "What would you like to do?" 15 64 4 \
-                 install "Install or reinstall cloning software" \
-                 installed "Show what is installed now" \
-                 ports "Detect and show COM ports" \
-                 quit "Quit" 3>&1 1>&2 2>&3)" || return 1
-    else
-      echo
-      log "Icom CS software"
-      printf '   1) Install or reinstall cloning software\n'
-      printf '   2) Show what is installed now\n'
-      printf '   3) Detect and show COM ports\n'
-      printf '   4) Quit\n\n'
-      printf 'Choice [1]: '
-      read -r choice || choice=4
-      case "${choice:-1}" in
-        1|'') choice=install ;;
-        2)    choice=installed ;;
-        3)    choice=ports ;;
-        *)    choice=quit ;;
-      esac
-    fi
-
-    case "$choice" in
-      install)
-        choose_models && return 0
-        ;;  # cancelled in the checklist: fall back to this menu
-      installed)
-        show_block "Installed programs" "$(installed_report)"
-        ;;
-      ports)
-        map_com_ports
-        show_block "COM port mapping" "$(port_report)"
-        ;;
-      quit|*)
-        return 1
-        ;;
-    esac
-  done
-}
-
-# Say what is on the other end of a serial device, from what the device tells
-# the system about itself (nothing is sent to the radio).
-#
-# Radios with their own USB port announce themselves: an ID-52 PLUS reports
-# vendor 0c26 "Icom Inc.", model "ID-52PLUS" and a serial number. Some models
-# sit behind a generic USB-serial chip but still carry the model in the serial
-# string ("IC-9700 12345678 A"). A plain cloning cable only identifies its own
-# chip, so the radio behind it cannot be known.
-# Prints the description; returns 0 if it is an Icom device, 1 otherwise.
-describe_port() {
-  local dev="$1" props vid vendor model serial
-  props="$(udevadm info -q property -n "$dev" 2>/dev/null || true)"
-  prop() { printf '%s\n' "$props" | sed -n "s/^$1=//p" | head -1; }
-  if [[ "$(prop ID_BUS)" != usb ]]; then
-    printf 'built-in serial port'
-    return 1
-  fi
-  vid="$(prop ID_VENDOR_ID)"
-  vendor="$(prop ID_VENDOR)";      vendor="${vendor//_/ }"
-  model="$(prop ID_MODEL)";        model="${model//_/ }"
-  serial="$(prop ID_SERIAL_SHORT)"; serial="${serial//_/ }"
-
-  if [[ "${vid,,}" == 0c26 || "${vendor,,}" == *icom* || "$model" =~ ^I[CD]-[0-9] ]]; then
-    serial="${serial#"$model"}"; serial="${serial# }"   # "ID-52PLUS 42001452" -> "42001452"
-    printf 'Icom %s' "$model"
-    [[ -n "$serial" ]] && printf ' (s/n %s)' "$serial"
-    return 0
-  fi
-  if [[ "$serial" =~ ^(I[CD]-[0-9][0-9A-Za-z]*) ]]; then
-    printf 'Icom %s' "${BASH_REMATCH[1]}"
-    return 0
-  fi
-  printf 'USB serial adapter (%s)' "$(printf '%s %s' "$vendor" "$model" | sed 's/^ *//; s/ *$//')"
-  return 1
-}
-
-# Current COM port mapping in the prefix, as a printable block, with what is
-# attached to each port and whether an Icom radio was recognised.
-port_report() {
-  local n link dev desc out="" found=()
-  for n in 1 2 3 4; do
-    link="$WINEPREFIX_DIR/dosdevices/com$n"
-    [[ -L "$link" ]] || continue
-    dev="$(readlink -f "$link")"
-    if desc="$(describe_port "$dev")"; then
-      found+=("${desc#Icom } on COM$n")
-    fi
-    out+="$(printf '  COM%-2s -> %-13s %s' "$n" "$dev" "$desc")"$'\n'
-  done
-  if [[ -z "$out" ]]; then
-    printf '%s\n' "  (nothing attached -- plug the radio or cloning cable in and open this again)"
-    return 0
-  fi
-  if ((${#found[@]})); then
-    printf '  Icom radio detected: %s\n\n' "$(IFS=,; printf '%s' "${found[*]}" | sed 's/,/, /g')"
-  else
-    printf '  No Icom radio recognised on USB.\n'
-    printf '  (A radio on a plain cloning cable cannot be identified.)\n\n'
-  fi
-  printf '%s' "$out"
-}
-
-# Yes/no prompt, via whiptail when possible. Returns 0 for yes.
-ask_yesno() {
-  local title="$1" body="$2" reply lines rows
-  if command -v whiptail >/dev/null 2>&1 && [[ -t 2 ]]; then
-    # Size to the text, but never taller than the terminal -- whiptail fails
-    # outright if asked for a box that does not fit. --scrolltext covers the
-    # case where the message is longer than the available rows.
-    lines=$(( $(printf '%s\n' "$body" | wc -l) + 8 ))
-    rows="$(tput lines 2>/dev/null || echo 24)"
-    ((lines > rows)) && lines=$rows
-    whiptail --title "$title" --yesno --scrolltext "$body" "$lines" 72
-    return $?
-  fi
-  echo; log "$title"; printf '%s\n\n' "$body"
-  printf 'Apply this change? [y/N]: '
-  read -r reply || reply=""
-  [[ "${reply,,}" == y || "${reply,,}" == yes ]]
-}
-
-
-# Show a block of text, via whiptail when possible.
-show_block() {
-  local title="$1" body="$2" lines
-  lines=$(( $(printf '%s' "$body" | wc -l) + 9 ))
-  ((lines > 24)) && lines=24
-  if command -v whiptail >/dev/null 2>&1 && [[ -t 2 ]]; then
-    whiptail --title "$title" --msgbox "$body" "$lines" 70
-  else
-    echo; log "$title"; printf '%s\n' "$body"
-  fi
 }
 
 # "Icom" is not a registered XDG category, so a menu using it only appears if
@@ -565,7 +349,7 @@ install_packages() {
   # no CJK font the text renders as boxes, so errors are unreadable.
   # xdotool + x11-utils (xprop): used by the launcher to park the programs'
   # stray "owner" window off-screen -- see make_wrapper.
-  local pkgs=(icoutils unzip curl whiptail fonts-noto-cjk xdotool x11-utils)
+  local pkgs=(icoutils unzip curl fonts-noto-cjk xdotool x11-utils)
   local need_i386=""
   case "$ARCH" in
     arm64)
@@ -1116,38 +900,79 @@ EOF
   chmod +x "$BIN_DIR/icom-cs"
 }
 
+# Fetch one of this project's files. wget first: it is what the one-liner in
+# the README uses, so it is known to be there, while curl may not be yet.
+fetch_file() {
+  local name="$1" dest="$2"
+  if command -v wget >/dev/null 2>&1; then
+    wget -qO "$dest.part" "$RAW/$name"
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$dest.part" "$RAW/$name"
+  else
+    die "neither wget nor curl found; install one and try again"
+  fi || { rm -f "$dest.part"; die "could not download $name"; }
+  mv "$dest.part" "$dest"
+}
+
+# No arguments: open the graphical installer, which calls this script again
+# with model keys to do the work.
+launch_gui() {
+  [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] ||
+    die "no graphical session found. Run this in a terminal on the machine's own desktop (or a VNC/remote-desktop session), not over plain SSH or on a text console."
+
+  if ! dpkg -s python3-tk &>/dev/null; then
+    log "Installing python3-tk"
+    sudo apt-get update -qq
+    sudo apt-get install -y python3-tk
+  fi
+
+  # Run from a copy of the repository, the window program sits next to this
+  # script. Run straight from GitHub (bash <(wget ...)) this script is not a
+  # file on disk at all, and the window needs one to call, so keep a copy of
+  # both in $APP_DIR, fetched afresh each time so it stays current.
+  local self="${BASH_SOURCE[0]:-}" dir=""
+  [[ -f "$self" ]] && dir="$(cd "$(dirname "$self")" && pwd)"
+  if [[ -z "$dir" || ! -f "$dir/icom-cs-gui.py" ]]; then
+    dir="$APP_DIR"
+    mkdir -p "$dir"
+    log "Downloading the installer into $dir"
+    fetch_file install-icom-cs.sh "$dir/install-icom-cs.sh"
+    fetch_file icom-cs-gui.py "$dir/icom-cs-gui.py"
+    chmod +x "$dir/install-icom-cs.sh"
+  fi
+
+  exec python3 "$dir/icom-cs-gui.py"
+}
+
 main() {
   if [[ "${1:-}" == "--list" || "${1:-}" == "-l" ]]; then show_list; exit 0; fi
   if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0
+    sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0
   fi
 
   preflight
 
-  # Pick the model set first, so nothing is installed before you have chosen:
-  # explicit keys for scripted runs, otherwise drive everything from menus.
+  (($# > 0)) || launch_gui
+
   local selected=()
-  if (($# > 0)); then
-    local want e key
-    for want in "$@"; do
-      local found=""
-      for e in "${MODELS[@]}"; do
-        IFS='|' read -r key _ _ _ <<< "$e"
-        [[ "${want,,}" == "$key" ]] && { selected+=("$e"); found=1; break; }
-      done
-      [[ -n "$found" ]] || warn "unknown model '$want' (try --list)"
+  local want e key
+  for want in "$@"; do
+    local found=""
+    for e in "${MODELS[@]}"; do
+      IFS='|' read -r key _ _ _ <<< "$e"
+      [[ "${want,,}" == "$key" ]] && { selected+=("$e"); found=1; break; }
     done
-    ((${#selected[@]})) || die "nothing to do"
-  else
-    [[ -t 0 ]] || die "no model keys given and no terminal for the menu (try --list)"
-    main_menu || { echo; log "Nothing to do."; exit 0; }
-    selected=("${CHOSEN[@]}")
-  fi
+    [[ -n "$found" ]] || warn "unknown model '$want' (try --list)"
+  done
+  ((${#selected[@]})) || die "nothing to do"
 
   # The installers are graphical wizards and their output is discarded, so
   # without a display they would just fail silently. Stop here with a reason.
   [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] ||
     die "no graphical session found. Run this in a terminal on the machine's own desktop (or a VNC/remote-desktop session), not over plain SSH or on a text console -- the Icom installers open setup windows you have to click through."
+
+  WORK_DIR="$(mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
 
   install_packages
   init_prefix
@@ -1156,14 +981,14 @@ main() {
   local done_list=() skipped=()
   # Initialised, not merely declared: under `set -u` a declared-but-unset
   # local still aborts the script when referenced.
-  local e="" key="" radio="" cs="" slug="" zip="" exe="" dir=""
+  local radio="" cs="" slug="" zip="" exe="" dir=""
 
   for e in "${selected[@]}"; do
     IFS='|' read -r key radio cs slug <<< "$e"
     echo
     # No skip-if-installed check here: you selected it, so it gets installed.
-    # The menu shows what is already present and leaves those unticked, so a
-    # tick on an installed program is a deliberate reinstall/upgrade.
+    # The window shows what is already present, so selecting an installed
+    # program is a deliberate reinstall/upgrade.
     if [[ -n "$(installed_dir "$cs")" ]]; then
       log "$cs ($radio) is installed; reinstalling"
     fi

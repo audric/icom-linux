@@ -2,7 +2,14 @@
 
 Run Icom's Windows-only CS-xx radio programming ("cloning") software on Linux.
 
-![Icom CS cloning software graphical installer](screenshots/main.png)
+![The graphical installer: a list of radios to tick on the left, the installer's output on the right](screenshots/main.png)
+
+*The installer.*
+
+![CS-2820, CS-705, CS-5200 and CS-9700 running on a Raspberry Pi desktop, with the Icom entry in the applications menu](screenshots/rpi-screen.png)
+
+*Four CS programs running on a Raspberry Pi 5, with the "Icom" entry in the
+applications menu.*
 
 ## Supported systems
 
@@ -32,20 +39,77 @@ a text console there is nowhere for them to appear.
 bash <(wget -qO- https://raw.githubusercontent.com/audric/icom-linux/main/install-icom-cs.sh)
 ```
 
-Nothing needs to be installed first. The launcher installs `python3-tk` if
-needed, then opens the window.
+The script installs `python3-tk` if it is missing, then opens the window.
+There is no menu entry for the installer itself: run the same command again
+whenever you want it back, to add a program or remove one.
 
-Tick the programs you want and click **Install selected**. The Icom setup
-wizard opens for each one in turn — accept the default install location and
-click through. The installer waits for each wizard to close before starting
-the next.
+Both X11 and Wayland desktops are fine. The window and Wine draw through X11,
+so on a Wayland desktop they go through XWayland, which the usual desktops
+(including Raspberry Pi OS) start automatically.
+
+### Installing
+
+Tick the programs you want and click **Install selected**. Click a row or
+press space to tick it. When packages have to be installed, a dialog asks for
+your password (the same one `sudo` asks for).
+
+The Icom setup wizard then opens for each program in turn — accept the default
+install location and click through. The installer waits for each wizard to
+close before starting the next. **Cancel** stops the run and closes the wizard
+that is open.
+
+Programs already present are marked "installed". Ticking one of those
+reinstalls it, which is how you take a newer release from Icom.
+
+### Running the programs
 
 Once installed, programs appear under the **Icom** entry in the applications
 menu. Desktops with a classic applications menu (Raspberry Pi desktop, KDE,
 XFCE, LXQt, MATE, Cinnamon) get the "Icom" submenu. GNOME has no submenus,
 so look for "Icom CS-705" and so on in the app grid or search. With a bare
 window manager and no menu, run `icom-cs CS-705` in a terminal (`icom-cs`
-alone lists what is installed).
+alone lists what is installed). A file can be given too:
+`icom-cs CS-705 myradio.icf`.
+
+### Uninstalling
+
+Right-click a program in the list and choose **Uninstall**. That removes the
+program, its menu entry and its icon.
+
+To remove everything, delete the Wine prefix and the launchers:
+
+```sh
+rm -rf ~/.wine-icom ~/.local/share/icom-cs ~/.cache/icom-cs \
+       ~/.local/share/icons/icom-cs ~/.local/bin/icom-cs \
+       ~/.local/share/applications/icom-*.desktop \
+       ~/.local/share/desktop-directories/[Ii]com.directory \
+       ~/.config/menus/applications-merged/icom.menu
+```
+
+Wine itself (or Hangover) is an ordinary system package and stays until you
+remove it with `apt`.
+
+### From a copy of this repository, or without the window
+
+```sh
+./install-icom-cs.sh                 # the window
+./install-icom-cs.sh 705 9700        # install just those, no window
+./install-icom-cs.sh --list          # the supported models and their keys
+```
+
+`icom-cs-gui.py` has to stay next to `install-icom-cs.sh`. The Icom setup
+wizards still open when you install without the window, so a desktop is needed
+either way.
+
+### Where things are kept
+
+| Path | What |
+|---|---|
+| `~/.wine-icom` | The Wine prefix holding the installed programs |
+| `~/.local/bin/icom-cs` | The launcher the menu entries use |
+| `~/.local/share/icom-cs` | The installer's own copy, when run straight from GitHub |
+| `~/.cache/icom-cs` | Installers downloaded from Icom, kept so a reinstall does not fetch them again |
+| `~/Icom` | Where you put your own CD copies (see below) |
 
 ## Supported software
 
@@ -55,8 +119,8 @@ alone lists what is installed).
 | Your CD copy, then Icom's updater | IC-7100 |
 | Your CD copy only | IC-92, IC-2820 |
 
-For the CD-only models, put the installer folder or zip in `~/Icom` (or set
-`ICOM_SRC`) before running the installer.
+For the models that need your CD copy (IC-7100 included), put the installer
+folder or zip in `~/Icom` (or set `ICOM_SRC`) before running the installer.
 
 ## Serial ports
 
@@ -68,10 +132,11 @@ installing. Your user must be in the `dialout` group:
 sudo usermod -aG dialout "$USER"    # then log out and back in
 ```
 
-The **COM ports** button shows what is attached to each port. A radio connected
-with its own USB cable (an ID-52 PLUS or IC-705, for example) is recognised by
-model and serial number. A radio on a plain cloning cable cannot be identified,
-because only the cable's chip is visible to the computer; the port still works.
+The **COM ports** button redoes that mapping and shows what is attached to
+each port. A radio connected with its own USB cable (an ID-52A PLUS or IC-705,
+for example) is recognised by model and serial number. A radio on a plain
+cloning cable cannot be identified, because only the cable's chip is visible
+to the computer; the port still works.
 
 ## License
 

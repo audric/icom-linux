@@ -101,6 +101,13 @@ ok()   { printf '\033[1;32m  ok\033[0m %s\n' "$1"; }
 warn() { printf '\033[1;33m  !!\033[0m %s\n' "$1" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$1" >&2; exit 1; }
 
+# The graphical installer sets SUDO_ASKPASS to a program that asks for the
+# password in a window. sudo only uses it when given -A; otherwise it prompts
+# on the terminal, which is hidden behind the window or not there at all.
+sudo() {
+  if [[ -n "${SUDO_ASKPASS:-}" ]]; then command sudo -A "$@"; else command sudo "$@"; fi
+}
+
 # key | radio | CS program (= C:\Icom\<dir>) | source
 #
 # source is one of:

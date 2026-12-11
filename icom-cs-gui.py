@@ -9,14 +9,19 @@ Usage:
     python3 icom-cs-gui.py
 """
 
+import atexit
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox
+from tkinter import simpledialog
 from tkinter import ttk
 
 # ---------------------------------------------------------------------------
@@ -583,66 +588,18 @@ class App(tk.Tk):
                                  "directory as this program and is executable.")
             return
 
-        if not self._prime_sudo():
-            return
-
         self._log_clear()
         self._set_running(True)
         self._status_var.set(f"Installing: {', '.join(keys)} …")
         threading.Thread(target=self._install_thread, args=(keys,),
                          daemon=True).start()
 
-    _TERMINALS = [
-        ("x-terminal-emulator", "-T",      "sudo password", "-e"),
-        ("lxterminal",          "--title",  "sudo password", "-e"),
-        ("xterm",               "-title",   "sudo password", "-e"),
-        ("gnome-terminal",      "--title",  "sudo password", "--"),
-        ("xfce4-terminal",      "--title",  "sudo password", "-e"),
-        ("mate-terminal",       "--title",  "sudo password", "-e"),
-        ("konsole",             "--title",  "sudo password", "-e"),
-    ]
-
-    def _prime_sudo(self) -> bool:
-        if subprocess.run(["sudo", "-n", "true"],
-                          capture_output=True).returncode == 0:
-            return True
-
-        term_cmd = None
-        for name, title_flag, title, exec_flag in self._TERMINALS:
-            if shutil.which(name):
-                term_cmd = [name, title_flag, title, exec_flag,
-                            "sudo -v && echo OK || echo FAILED; sleep 2"]
-                break
-
-        if term_cmd is None:
-            return messagebox.askokcancel(
-                "sudo password required",
-                "This installer needs sudo to install packages.\n\n"
-                "No terminal emulator was found to show the password prompt "
-                "safely. If you click OK, the prompt may appear behind this "
-                "window — switch to the terminal you launched this program "
-                "from to type your password.\n\n"
-                "Click Cancel to abort.")
-
-        self._log_append("==> Waiting for sudo authentication …\n")
-        try:
-            subprocess.run(term_cmd, check=False)
-        except FileNotFoundError:
-            pass
-
-        if subprocess.run(["sudo", "-n", "true"],
-                          capture_output=True).returncode == 0:
-            self._log_append("  ok sudo authenticated\n")
-            return True
-
-        messagebox.showerror("Authentication failed",
-                             "sudo authentication was not successful.\n"
-                             "The install cannot continue.")
-        return False
-
     def _install_thread(self, keys: list):
         cmd = ["bash", SCRIPT] + keys
         env = os.environ.copy()
+        # sudo asks for the password in a window of ours (see _askpass)
+        # instead of on a terminal that may be hidden or not there at all.
+        env["SUDO_ASKPASS"] = _askpass_helper()
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -808,6 +765,46 @@ def _describe_port(dev: str):
 # Entry point
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# sudo password prompt
+#
+# The install script runs "sudo -A" when SUDO_ASKPASS is set, which makes sudo
+# run that program and read the password from its output. sudo wants a single
+# executable there, so a two-line wrapper script calls this file back with
+# --askpass.
+# ---------------------------------------------------------------------------
+
+_askpass_path = None
+
+def _askpass_helper() -> str:
+    global _askpass_path
+    if _askpass_path is None:
+        fd, path = tempfile.mkstemp(prefix="icom-cs-askpass-", suffix=".sh")
+        with os.fdopen(fd, "w") as f:
+            f.write("#!/bin/sh\nexec {} {} --askpass \"$1\"\n".format(
+                shlex.quote(sys.executable or "python3"),
+                shlex.quote(os.path.abspath(__file__))))
+        os.chmod(path, 0o700)
+        atexit.register(lambda: os.path.exists(path) and os.remove(path))
+        _askpass_path = path
+    return _askpass_path
+
+
+def _askpass(prompt: str):
+    """Ask for the sudo password in a dialog and print it for sudo to read."""
+    root = tk.Tk()
+    root.withdraw()
+    password = simpledialog.askstring(
+        "Icom CS installer",
+        "Installing packages needs administrator rights.\n\n" + prompt,
+        show="\u2022", parent=root)
+    root.destroy()
+    if password is None:
+        raise SystemExit(1)
+    print(password)
+    raise SystemExit(0)
+
+
 def _check_dependencies():
     if not script_exists():
         root = tk.Tk()
@@ -821,6 +818,8 @@ def _check_dependencies():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--askpass":
+        _askpass(sys.argv[2] if len(sys.argv) > 2 else "Password:")
     _check_dependencies()
     app = App()
     app.mainloop()

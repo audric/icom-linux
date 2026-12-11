@@ -957,6 +957,10 @@ main() {
     sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0
   fi
 
+  # Used by the window's "COM ports" button: point COM1..COM4 at the adapters
+  # attached right now, as the icom-cs launcher does when it starts a program.
+  if [[ "${1:-}" == "--map-ports" ]]; then map_com_ports; exit 0; fi
+
   preflight
 
   (($# > 0)) || launch_gui
@@ -980,6 +984,10 @@ main() {
 
   WORK_DIR="$(mktemp -d)"
   trap 'rm -rf "$WORK_DIR"' EXIT
+  # Cancelled from the window, or Ctrl-C in a terminal: the setup wizard runs
+  # detached (setsid, in run_installer), so it has to be closed by name or it
+  # would stay on screen after the script has gone.
+  trap 'pkill -x setup.exe 2>/dev/null; exit 143' TERM INT
 
   install_packages
   init_prefix

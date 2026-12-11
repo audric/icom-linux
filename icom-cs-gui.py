@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -193,8 +194,11 @@ class App(tk.Tk):
         self.minsize(860, 540)
         self.geometry("1000x640")
 
-        self._job     = None
-        self._running = False
+        self._job        = None
+        self._running    = False
+        self._cancelled  = False
+        self._ports_busy = False
+        self._cursor     = ""     # row the keyboard is on
         # iid -> (key, BooleanVar)
         self._items: dict[str, tuple[str, tk.BooleanVar]] = {}
 
@@ -325,11 +329,19 @@ class App(tk.Tk):
         self._tree.tag_configure("checked",   background=BG2)
         self._tree.tag_configure("unchecked", background=BG)
         self._tree.tag_configure("installed", foreground=LOG_OK)
+        self._tree.tag_configure("cursor",    background=SEL_BG)
 
-        # Click to toggle
+        # Click or space to toggle
         self._tree.bind("<Button-1>", self._on_tree_click)
         self._tree.bind("<space>",    self._on_tree_space)
         self._tree.bind("<Button-3>", self._on_tree_rightclick)
+
+        # The list has no selection, so nothing shows which row the arrow keys
+        # are on. Mark it ourselves, once the widget has moved its focus.
+        for ev in ("<Up>", "<Down>", "<Prior>", "<Next>",
+                   "<FocusIn>", "<FocusOut>"):
+            self._tree.bind(ev, lambda e: self.after_idle(self._show_cursor),
+                            add="+")
 
         # Mouse wheel
         self._tree.bind("<MouseWheel>", lambda e:
@@ -340,46 +352,16 @@ class App(tk.Tk):
     def _check_char(self, checked: bool) -> str:
         return "☑" if checked else "☐"
 
-    def _refresh_rows(self):
-        # Remember current check state by key
-        prev = {key: var.get() for key, var in
-                ((k, v) for k, (_, v) in self._items.items())}
-
-        for iid in self._tree.get_children():
-            self._tree.delete(iid)
-        self._items.clear()
-
-        for key, radio, cs, source in MODELS:
-            installed = is_installed(cs)
-            checked   = prev.get(key, False)
-            var       = tk.BooleanVar(value=checked)
-
-            tags = ["checked" if checked else "unchecked"]
-            if installed:
-                tags.append("installed")
-
-            iid = self._tree.insert(
-                "", "end",
-                values=(
-                    f"{self._check_char(checked)}  {radio}",
-                    cs,
-                    source,
-                    "installed" if installed else "",
-                ),
-                tags=tags)
-
-            self._items[iid] = (key, var)
-
-    def _toggle_item(self, iid: str):
-        if iid not in self._items:
-            return
+    def _draw_row(self, iid: str):
         key, var = self._items[iid]
-        checked = not var.get()
-        var.set(checked)
-        _, radio, cs, source = next(
-            m for m in MODELS if m[0] == key)
+        _, radio, cs, source = next(m for m in MODELS if m[0] == key)
+        checked   = var.get()
         installed = is_installed(cs)
-        tags = ["checked" if checked else "unchecked"]
+        # One background tag only: which of two wins is not ours to choose.
+        if iid == self._cursor:
+            tags = ["cursor"]
+        else:
+            tags = ["checked" if checked else "unchecked"]
         if installed:
             tags.append("installed")
         self._tree.item(iid,
@@ -390,14 +372,60 @@ class App(tk.Tk):
             ),
             tags=tags)
 
+    def _show_cursor(self):
+        """Highlight the row the keyboard is on, while the list has focus."""
+        try:
+            has_focus = self.focus_get() is self._tree
+        except KeyError:            # tkinter trips over menus and dialogs
+            has_focus = False
+        new = self._tree.focus() if has_focus else ""
+        old, self._cursor = self._cursor, new
+        for iid in {old, new}:
+            if iid in self._items:
+                self._draw_row(iid)
+        if new:
+            self._tree.see(new)
+
+    def _refresh_rows(self):
+        # Remember the ticks and the keyboard row by key
+        prev      = {key: var.get() for key, var in self._items.values()}
+        focus_key = self._items.get(self._tree.focus(), (None, None))[0]
+
+        for iid in self._tree.get_children():
+            self._tree.delete(iid)
+        self._items.clear()
+        self._cursor = ""
+
+        for key, _radio, _cs, _source in MODELS:
+            iid = self._tree.insert("", "end")
+            self._items[iid] = (key, tk.BooleanVar(value=prev.get(key, False)))
+            self._draw_row(iid)
+            if key == focus_key:
+                self._tree.focus(iid)
+
+        rows = self._tree.get_children()
+        if rows and not self._tree.focus():
+            self._tree.focus(rows[0])
+        self._show_cursor()
+
+    def _toggle_item(self, iid: str):
+        if iid not in self._items:
+            return
+        _, var = self._items[iid]
+        var.set(not var.get())
+        self._draw_row(iid)
+
     def _on_tree_click(self, event):
         iid = self._tree.identify_row(event.y)
         if iid:
             self._toggle_item(iid)
+        self.after_idle(self._show_cursor)
 
     def _on_tree_space(self, event):
-        for iid in self._tree.focus():
+        iid = self._tree.focus()
+        if iid:
             self._toggle_item(iid)
+        return "break"
 
     def _on_tree_rightclick(self, event):
         iid = self._tree.identify_row(event.y)
@@ -589,6 +617,7 @@ class App(tk.Tk):
             return
 
         self._log_clear()
+        self._cancelled = False
         self._set_running(True)
         self._status_var.set(f"Installing: {', '.join(keys)} …")
         threading.Thread(target=self._install_thread, args=(keys,),
@@ -603,7 +632,10 @@ class App(tk.Tk):
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1, env=env)
+                text=True, bufsize=1, env=env,
+                # Its own process group, so Cancel can stop the script
+                # together with whatever it is running (see _cancel).
+                start_new_session=True)
             self._job = proc
             # Read character by character so \r progress updates from curl
             # are delivered as single chunks rather than split across calls.
@@ -626,17 +658,30 @@ class App(tk.Tk):
         def _done():
             self._set_running(False)
             self._refresh_rows()
-            if rc == 0:
-                self._status_var.set("Done.")
-            elif rc == -15:
+            if self._cancelled:
+                self._log_append("\n!! Cancelled.\n")
                 self._status_var.set("Cancelled.")
+            elif rc == 0:
+                self._status_var.set("Done.")
             else:
                 self._status_var.set(f"Finished with errors (exit {rc}).")
         self.after(0, _done)
 
     def _cancel(self):
-        if self._job:
-            self._job.terminate()
+        # Signal the whole group: the script, plus the download or wait it is
+        # in the middle of. The script itself closes an open Icom setup wizard
+        # (it has a trap for this), since Wine runs outside the group. A
+        # package installation already under way runs as root, is not
+        # stopped by this, and is left to finish.
+        job = self._job
+        if not job:
+            return
+        self._cancelled = True
+        self._status_var.set("Cancelling …")
+        try:
+            os.killpg(job.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def _set_running(self, state: bool):
         self._running = state
@@ -672,8 +717,40 @@ class App(tk.Tk):
     # ------------------------------------------------------------------
 
     def _show_ports(self):
+        if self._ports_busy:
+            return
+        # While an install runs, Wine is busy and the script is already
+        # mapping ports itself, so only show what is there.
+        if self._running or not script_exists():
+            self._render_ports("")
+            return
+        self._ports_busy = True
+        self._status_var.set("Checking COM ports …")
+        threading.Thread(target=self._ports_thread, daemon=True).start()
+
+    def _ports_thread(self):
+        # Point COM1..COM4 at the adapters attached right now, as the launcher
+        # does when it starts a program, so a cable plugged in a moment ago
+        # shows up without starting one first.
+        note = ""
+        try:
+            res = subprocess.run(
+                ["bash", SCRIPT, "--map-ports"], stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, timeout=90)
+            note = (res.stdout + res.stderr).strip()
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            note = f"!! could not refresh the port mapping: {exc}"
+
+        def _done():
+            self._ports_busy = False
+            self._render_ports(note)
+        self.after(0, _done)
+
+    def _render_ports(self, note: str):
         self._log_clear()
         self._log_append("==> COM port mapping\n\n")
+        if note:
+            self._log_append(note + "\n\n")
 
         dosdevices = os.path.join(WINEPREFIX, "dosdevices")
         found_any  = False

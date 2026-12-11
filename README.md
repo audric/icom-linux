@@ -28,6 +28,8 @@ Tested on:
 - Raspberry Pi 5, Raspberry Pi OS (Debian 13), default desktop (labwc, Wayland)
 - PC (amd64), Debian 13, KDE Plasma 6 on X11
 
+The graphical installer has been tested on both.
+
 ## Usage
 
 Run this as your normal user, **not** with `sudo`, in a terminal on the

@@ -514,11 +514,71 @@ icom_map_ports() {
   fi
   return 0
 }
+
+# The "Search..." button in the CS programs does not try the COM ports. It
+# looks the radio up by USB ID in the Windows device list, which Wine leaves
+# empty for serial devices, so it never finds anything. Describe each attached
+# Icom radio there, the way Windows would: a device in the "Ports" class that
+# names its COM port, and a USB device interface pointing at it. Entries for
+# radios no longer attached are removed. COM numbers match icom_map_ports.
+icom_map_usb() {
+  local state="$WINEPREFIX/.icom-usb" reg="$WINEPREFIX/drive_c/windows/temp/icom-usb.reg"
+  local enum='HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\USB'
+  local guid='{a5dcbf10-6530-11d2-901f-00c04fb951ed}'
+  local class="HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\DeviceClasses\\$guid"
+  local dev sys id ser port key n=0 want="" had=""
+  [ -d "$WINEPREFIX/drive_c/windows/temp" ] || return 0
+  command -v wine >/dev/null 2>&1 || return 0
+
+  # One "VID_xxxx&PID_xxxx serial COMn" line per radio.
+  for dev in /dev/ttyUSB* /dev/ttyACM*; do
+    [ -e "$dev" ] || continue
+    n=$((n + 1))
+    [ "$n" -le 4 ] || break
+    sys=$(readlink -f "/sys/class/tty/${dev##*/}/device") || continue
+    while [ -n "$sys" ] && [ ! -e "$sys/idVendor" ]; do sys="${sys%/*}"; done
+    [ -n "$sys" ] && [ "$(cat "$sys/idVendor")" = 0c26 ] || continue
+    id=$(tr '[:lower:]' '[:upper:]' < "$sys/idProduct")
+    ser=$(tr -c 'A-Za-z0-9.\n-' '_' 2>/dev/null < "$sys/serial")
+    id="VID_0C26&PID_$id ${ser:-$n}"
+    case "$want" in *"$id "*) continue ;; esac   # second port of the same radio
+    want="$want$id COM$n
+"
+  done
+  [ -f "$state" ] && had="$(cat "$state")
+"
+  [ "${had%$'\n'}" = "${want%$'\n'}" ] && return 0
+
+  {
+    printf 'REGEDIT4\n\n'
+    printf '%s' "$had" | while read -r id ser port; do
+      [ -n "$ser" ] || continue
+      printf '[-%s\\%s\\%s]\n\n' "$enum" "$id" "$ser"
+      printf '[-%s\\##?#USB#%s#%s#%s]\n\n' "$class" "$id" "$ser" "$guid"
+    done
+    printf '%s' "$want" | while read -r id ser port; do
+      key="$enum\\$id\\$ser"
+      printf '[%s]\n"Class"="Ports"\n' "$key"
+      printf '"ClassGUID"="{4d36e978-e325-11ce-bfc1-08002be10318}"\n\n'
+      printf '[%s\\Device Parameters]\n"PortName"="%s"\n\n' "$key" "$port"
+      key="$class\\##?#USB#$id#$ser#$guid"
+      printf '[%s]\n"DeviceInstance"="USB\\\\%s\\\\%s"\n\n' "$key" "$id" "$ser"
+      printf '[%s\\#]\n"SymbolicLink"="\\\\\\\\?\\\\USB#%s#%s#%s"\n\n' \
+        "$key" "$id" "$ser" "$guid"
+      printf '[%s\\#\\Control]\n"Linked"=dword:00000001\n\n' "$key"
+    done
+  } > "$reg"
+  if wine regedit /S 'C:\windows\temp\icom-usb.reg' >/dev/null 2>&1; then
+    printf '%s' "$want" > "$state"
+  fi
+  rm -f "$reg"
+  return 0
+}
 EOF
 )"
 eval "$PORT_MAPPER"
 
-map_com_ports() { icom_map_ports; }
+map_com_ports() { icom_map_ports; icom_map_usb; }
 
 init_prefix() {
   if [[ -d "$WINEPREFIX_DIR/drive_c" ]]; then
@@ -835,7 +895,7 @@ esac
 # Re-point COM1..COM4 at the serial adapters attached right now, so plugging
 # the cloning cable in after install needs no reinstall and no reboot.
 EOF
-    printf '%s\n' "$PORT_MAPPER" 'icom_map_ports'
+    printf '%s\n' "$PORT_MAPPER" 'icom_map_ports' 'icom_map_usb'
     cat <<'EOF'
 
 # Older packages install to C:\Icom, newer ones to C:\Program Files (x86)\Icom.

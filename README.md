@@ -140,6 +140,14 @@ for example) is recognised by model and serial number. A radio on a plain
 cloning cable cannot be identified, because only the cable's chip is visible
 to the computer; the port still works.
 
+The **Search...** button in the programs' own COM port window finds radios by
+USB ID rather than by trying the ports, and Wine does not provide that list.
+The launcher fills it in for Icom radios connected with their own USB cable.
+Connect the radio and turn it on *before* starting the program. Search is known
+to work with the ID-52A PLUS, and should with the IC-50 and ID-52. It does not
+work in CS-705, and is untested in CS-9700. Whenever Search finds nothing,
+choose the port by hand: `COM1` unless several adapters are attached.
+
 ## License
 
 Released under the [MIT License](LICENSE).
